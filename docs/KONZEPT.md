@@ -94,7 +94,10 @@ App öffnen
 ```
 
 - **Ein-Knopf-Start:** Der Startbildschirm hat einen großen Knopf, der zum nächsten Abschnitt führt. Kein Menü steht im Weg.
-- **Tagesminimum = 1 Vers.** „Wenig Kraft“ zeigt genau einen Vers, das gilt als geschafft.
+- **Tagesminimum = 1 Vers.** „Nur 1 Vers“ zeigt genau einen Vers, das gilt als geschafft.
+  - Die Verse gehen Tag für Tag **durch den nächsten Abschnitt** (Fortschritt „Vers 3 von 12“, auch auf der Startseite). „Noch ein Vers“ liest direkt den nächsten.
+  - Der letzte Vers schließt den Abschnitt ab wie eine Lese-Einheit (Garten, Karten, Wiederlese-Lauf) – nur die Fragen entfallen.
+  - Wer zwischendurch den ganzen Abschnitt liest, liest ihn ganz (Zusammenhang); danach beginnt „Nur 1 Vers“ beim ersten Vers des nächsten Abschnitts. Der Vers-Zeiger gilt pro Plan, ein Planwechsel verliert ihn nicht.
 - **Nicht stören** (optional): Während der Session werden Benachrichtigungen stummgeschaltet. Dafür muss man einmal eine Berechtigung erteilen.
 
 ## 6. Erfolgserlebnis und Motivation

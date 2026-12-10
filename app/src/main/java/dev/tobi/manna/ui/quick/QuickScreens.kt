@@ -48,9 +48,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dev.tobi.manna.AppContainer
+import dev.tobi.manna.data.plan.Plan
 import dev.tobi.manna.data.plan.Quiz
+import dev.tobi.manna.data.plan.Section
 import dev.tobi.manna.data.plan.resolve
 import dev.tobi.manna.data.settings.Settings
+import dev.tobi.manna.data.settings.VersePos
 import dev.tobi.manna.reminder.Reminders
 import dev.tobi.manna.ui.components.Confetti
 import dev.tobi.manna.ui.components.LocalFeedback
@@ -58,6 +61,7 @@ import dev.tobi.manna.ui.session.refLabel
 import dev.tobi.manna.ui.theme.BibleFont
 import dev.tobi.manna.ui.theme.LocalMannaColors
 import dev.tobi.manna.ui.theme.bibleTextStyle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -70,41 +74,83 @@ data class VerseState(
     val text: String = "",
     val ref: String = "",
     val sectionTitle: String = "",
+    /** 1-based position of this verse in its section, and the section's verse count. */
+    val number: Int = 1,
+    val count: Int = 1,
+    /** Verses read on this screen so far (for „Noch ein Vers“). */
+    val readHere: Int = 0,
     val done: Boolean = false,
+    /** This was the section's last verse: the section is now finished, verse by verse. */
+    val sectionFinished: Boolean = false,
+    val newCards: List<String> = emptyList(),
     val planFinished: Boolean = false,
 )
 
-/** The lowest possible bar: the first verse of the next section. Reading it fulfils the daily minimum. */
+/**
+ * The lowest possible bar: one verse of the next section. Reading it fulfils the daily minimum.
+ * Day by day it walks through the section (Settings.versePos); the last verse finishes the section like a reading session
+ * (garden, cards, re-read run) – only the questions are left out. Reading the whole section in a session resets the cursor.
+ */
 class VerseViewModel(private val c: AppContainer) : ViewModel() {
     val state = MutableStateFlow(VerseState())
+    private var plan: Plan? = null
+    private var section: Section? = null
+    private var saving: Job? = null
 
     init {
-        viewModelScope.launch {
-            val settings = c.settings.current()
-            val planId = c.plans.index().resolve(settings.activePlan)
-            val plan = c.plans.plan(planId)
-            val done = c.progress.sectionsDone(planId).first().map { it.sectionId }.toSet()
-            val section = plan.sections.getOrNull(plan.nextIndex(done, settings.rereads[planId]))
-            if (section == null) {
-                state.value = VerseState(loading = false, planFinished = true)
-                return@launch
-            }
-            val r = section.refs.first()
-            val v = c.text.verses(r.book, r.chapter, r.from, r.to).first()
-            val books = c.text.info().books.associateBy { it.nr }
-            state.value = VerseState(
-                loading = false,
-                text = v.text,
-                ref = "${books[v.book]?.name} ${v.chapter},${v.verse}",
-                sectionTitle = section.title,
-            )
+        viewModelScope.launch { load(readHere = 0) }
+    }
+
+    private suspend fun load(readHere: Int) {
+        val settings = c.settings.current()
+        val planId = c.plans.index().resolve(settings.activePlan)
+        val plan = c.plans.plan(planId)
+        val done = c.progress.sectionsDone(planId).first().map { it.sectionId }.toSet()
+        val section = plan.sections.getOrNull(plan.nextIndex(done, settings.rereads[planId]))
+        this.plan = plan
+        this.section = section
+        if (section == null) {
+            state.value = VerseState(loading = false, planFinished = true, readHere = readHere)
+            return
         }
+        val verses = section.refs.flatMap { r -> c.text.verses(r.book, r.chapter, r.from, r.to) }
+        val pos = settings.versesRead(planId, section.id).coerceIn(0, verses.lastIndex)
+        val v = verses[pos]
+        val books = c.text.info().books.associateBy { it.nr }
+        state.value = VerseState(
+            loading = false,
+            text = v.text,
+            ref = "${books[v.book]?.name} ${v.chapter},${v.verse}",
+            sectionTitle = section.title,
+            number = pos + 1,
+            count = verses.size,
+            readHere = readHere,
+        )
     }
 
     fun markRead() {
-        if (state.value.done) return
-        state.update { it.copy(done = true) }
-        viewModelScope.launch { c.logReading(verses = 1, sections = 0) }
+        val s = state.value
+        val plan = plan ?: return
+        val section = section ?: return
+        if (s.done) return
+        val last = s.number >= s.count
+        state.update { it.copy(done = true, sectionFinished = last, readHere = it.readHere + 1) }
+        saving = viewModelScope.launch {
+            c.logReading(verses = 1, sections = 0)
+            if (last) {
+                val cards = c.completeSection(plan, section).mapNotNull { id -> plan.card(id)?.name }
+                state.update { it.copy(newCards = cards) }
+            } else {
+                c.settings.update { st -> st.copy(versePos = st.versePos + (plan.id to VersePos(section.id, s.number))) }
+            }
+        }
+    }
+
+    /** „Noch ein Vers“: the next one right here. */
+    fun another() {
+        val readHere = state.value.readHere
+        state.update { it.copy(loading = true) }
+        viewModelScope.launch { saving?.join(); load(readHere) }
     }
 }
 
@@ -128,9 +174,10 @@ fun VerseScreen(vm: VerseViewModel, settings: Settings, onMore: () -> Unit, onCl
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp).padding(top = 72.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Text("Dein Vers für heute", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(if (s.readHere - (if (s.done) 1 else 0) == 0) "Dein Vers für heute" else "Noch ein Vers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(s.text, style = bibleTextStyle(settings.textScale * 1.2f))
                 Text(s.ref, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (s.count > 1) VerseProgress(s.number, s.count, s.sectionTitle)
                 Spacer(Modifier.height(8.dp))
                 AnimatedContent(s.done, label = "done") { done ->
                     if (!done) {
@@ -139,10 +186,21 @@ fun VerseScreen(vm: VerseViewModel, settings: Settings, onMore: () -> Unit, onCl
                             Spacer(Modifier.width(8.dp))
                             Text("Gelesen", style = MaterialTheme.typography.titleMedium)
                         }
+                    } else if (s.sectionFinished) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(if (s.count > 1) "Abschnitt geschafft – Vers für Vers!" else "Abschnitt geschafft!", style = MaterialTheme.typography.titleLarge)
+                            Text("„${s.sectionTitle}“ ist fertig gelesen und zählt für deinen Garten.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (s.newCards.isNotEmpty()) {
+                                Text("Neu in deiner Sammlung: ${s.newCards.joinToString(", ")}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(onClick = vm::another, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Noch ein Vers") }
+                            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Fertig") }
+                        }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Geschafft – das reicht für heute.", style = MaterialTheme.typography.titleLarge)
-                            Text("Wenn du magst: Der Vers gehört zum Abschnitt „${s.sectionTitle}“.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Beim nächsten Mal geht es mit Vers ${s.number + 1} weiter.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(onClick = vm::another, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Noch ein Vers") }
                             OutlinedButton(onClick = onMore, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Ganzen Abschnitt lesen") }
                             TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Fertig") }
                         }
@@ -152,6 +210,17 @@ fun VerseScreen(vm: VerseViewModel, settings: Settings, onMore: () -> Unit, onCl
         }
         Confetti(confetti, enabled = settings.showConfetti)
         IconButton(onClick = onClose, modifier = Modifier.padding(8.dp)) { Icon(Icons.Rounded.Close, "Schließen") }
+    }
+}
+
+/** „Vers 3 von 12 · Titel“ with a thin bar – shows the walk through the section. */
+@Composable
+private fun VerseProgress(number: Int, count: Int, title: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Vers $number von $count · „$title“", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)) {
+            Box(Modifier.fillMaxWidth(number / count.toFloat()).height(4.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        }
     }
 }
 

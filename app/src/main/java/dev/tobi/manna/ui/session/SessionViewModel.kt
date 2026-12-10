@@ -202,15 +202,7 @@ class SessionViewModel(private val c: AppContainer, private val more: Boolean = 
         val plan = s.plan ?: return
         val section = s.section ?: return
         val before = c.progress.totalSections.first()
-        c.progress.completeSection(plan.id, section.id)
-        // reading a finished plan again: advance the run (re-reads count for the garden as well)
-        val rereading = plan.id in c.settings.current().rereads
-        if (rereading) {
-            val nextPos = plan.sections.indexOf(section) + 1
-            c.settings.update { st -> st.copy(rereads = if (nextPos < plan.sections.size) st.rereads + (plan.id to nextPos) else st.rereads - plan.id) }
-        }
-        c.logReading(verses = 0, sections = 1)
-        val newCardIds = c.progress.unlockCards(plan.id, section.cards)
+        val newCardIds = c.completeSection(plan, section)
         val (recap, stageTitle) = buildRecap(plan, section)
         val journal = c.progress.journalFor(plan.id, section.id)
         val planted = c.progress.garden.first()

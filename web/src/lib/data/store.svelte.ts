@@ -1,5 +1,6 @@
 import { openDB, type IDBPDatabase } from 'idb'
 import { ORDER } from './garden.ts'
+import type { Plan, Section } from './plan.ts'
 import { isoDate, minuteOfDay } from '../util/date.ts'
 import {
   DEFAULT_SETTINGS,
@@ -66,6 +67,7 @@ class Store {
       ])
       Object.assign(this, { sections, rereads, quiz, cards, days, favorites, journal, garden })
       this.settings = { ...DEFAULT_SETTINGS, ...(settings ?? {}) }
+      this.settings.versePos ??= {}
     } catch (e) {
       console.warn('IndexedDB unavailable', e)
       this.db = null
@@ -105,7 +107,7 @@ class Store {
 
   updateSettings(f: (s: Settings) => Settings) {
     this.settings = f(this.settings)
-    void this.put('kv', { ...this.settings, rereads: { ...this.settings.rereads } }, 'settings')
+    void this.put('kv', { ...this.settings, rereads: { ...this.settings.rereads }, versePos: { ...this.settings.versePos } }, 'settings')
   }
 
   // ── progress ──
@@ -126,6 +128,28 @@ class Store {
     const isNew = this.insert('sections', { planId, sectionId, completedAt: now })
     if (!isNew) this.insert('rereads', { planId, sectionId, readAt: now })
     return isNew
+  }
+
+  /**
+   * Everything that happens when a section is finished – in a reading session or verse by verse:
+   * counts for the garden, advances a re-read run, resets the „Nur 1 Vers“ cursor, unlocks the cards.
+   * @return ids of newly unlocked cards.
+   */
+  finishSection(plan: Plan, section: Section): string[] {
+    this.completeSection(plan.id, section.id)
+    this.updateSettings((st) => {
+      const rereads = { ...st.rereads }
+      if (plan.id in rereads) {
+        const nextPos = plan.sections.indexOf(section) + 1
+        if (nextPos < plan.sections.length) rereads[plan.id] = nextPos
+        else delete rereads[plan.id]
+      }
+      const versePos = { ...st.versePos }
+      delete versePos[plan.id]
+      return { ...st, rereads, versePos }
+    })
+    this.logReading(0, 1)
+    return this.unlockCards(plan.id, section.cards ?? [])
   }
 
   private quizFor(planId: string, sectionId: string, quizIndex: number) {

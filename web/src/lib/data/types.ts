@@ -15,6 +15,9 @@ export interface JournalEntry { planId: string; sectionId: string; sectionTitle:
 /** A tree planted in the garden. Position 0 (mustard tree) is implicit and never stored. */
 export interface GardenTree { position: number; species: string; plantedAt: number }
 
+/** „Nur 1 Vers“: how many verses of [section] were already read one by one. */
+export interface VersePos { section: string; pos: number }
+
 export type ThemeMode = 'SYSTEM' | 'LIGHT' | 'DARK'
 
 /**
@@ -45,6 +48,8 @@ export interface Settings {
   energy: string
   /** Finished plans read again: plan id → index of the next section in this run. */
   rereads: Record<string, number>
+  /** „Nur 1 Vers“ walks through the next section verse by verse: plan id → position in that section. */
+  versePos: Record<string, VersePos>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -70,7 +75,12 @@ export const DEFAULT_SETTINGS: Settings = {
   energyDate: '',
   energy: 'normal',
   rereads: {},
+  versePos: {},
 }
+
+/** Verses of [sectionId] already read one by one (0 if the cursor belongs to another section). */
+export const versesRead = (s: Settings, planId: string, sectionId: string): number =>
+  s.versePos[planId]?.section === sectionId ? s.versePos[planId].pos : 0
 
 export const showConfetti = (s: Settings) => s.confetti && !s.calm
 export const playSound = (s: Settings) => s.sound && !s.calm

@@ -156,19 +156,7 @@ export class Session {
     const plan = this.plan, section = this.section
     if (!plan || !section) return
     const before = store.totalSections
-    store.completeSection(plan.id, section.id)
-    // reading a finished plan again: advance the run (re-reads count for the garden as well)
-    if (plan.id in store.settings.rereads) {
-      const nextPos = plan.sections.indexOf(section) + 1
-      store.updateSettings((st) => {
-        const rereads = { ...st.rereads }
-        if (nextPos < plan.sections.length) rereads[plan.id] = nextPos
-        else delete rereads[plan.id]
-        return { ...st, rereads }
-      })
-    }
-    store.logReading(0, 1)
-    const newCardIds = store.unlockCards(plan.id, section.cards ?? [])
+    const newCardIds = store.finishSection(plan, section)
     const [recap, stageTitle] = this.buildRecap(plan, section)
     const journal = store.journalFor(plan.id, section.id)
     Object.assign(this, {

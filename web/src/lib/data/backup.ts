@@ -76,7 +76,7 @@ export async function importBackup(f: File): Promise<string> {
   })
   const s = file.settings as Partial<Settings> | undefined
   if (s && typeof s === 'object') {
-    store.updateSettings((cur) => ({ ...DEFAULT_SETTINGS, ...s, rereads: { ...(s.rereads ?? {}) }, energyDate: cur.energyDate, energy: cur.energy }))
+    store.updateSettings((cur) => ({ ...DEFAULT_SETTINGS, ...s, rereads: { ...(s.rereads ?? {}) }, versePos: { ...(s.versePos ?? {}) }, energyDate: cur.energyDate, energy: cur.energy }))
   }
   const parts = [
     r.sections && n(r.sections, 'neuer Abschnitt', 'neue Abschnitte'),

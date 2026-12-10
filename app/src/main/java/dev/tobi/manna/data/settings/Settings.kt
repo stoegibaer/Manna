@@ -17,6 +17,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** „Nur 1 Vers“: how many verses of [section] were already read one by one. */
+@Serializable
+data class VersePos(val section: String, val pos: Int)
+
 @Serializable
 data class Settings(
     // reading & feedback
@@ -57,6 +61,8 @@ data class Settings(
     val energy: String = "normal",
     /** Finished plans read again: plan id → index of the next section in this run. */
     val rereads: Map<String, Int> = emptyMap(),
+    /** „Nur 1 Vers“ walks through the next section verse by verse: plan id → position in that section. */
+    val versePos: Map<String, VersePos> = emptyMap(),
 
     // app updates from GitHub
     /** Look for a new version now and then (only asks GitHub, sends nothing). */
@@ -64,6 +70,9 @@ data class Settings(
     /** ISO date until which the update hint on the home screen stays hidden („Später“). */
     val updateHiddenUntil: String = "",
 ) {
+    /** Verses of [sectionId] already read one by one (0 if the cursor belongs to another section). */
+    fun versesRead(planId: String, sectionId: String): Int = versePos[planId]?.takeIf { it.section == sectionId }?.pos ?: 0
+
     val showConfetti get() = confetti && !calm
     val playSound get() = sound && !calm
     val animations get() = !calm
@@ -95,6 +104,7 @@ class SettingsRepository(private val context: Context) {
         val energyDate = stringPreferencesKey("energy_date")
         val energy = stringPreferencesKey("energy")
         val rereads = stringPreferencesKey("rereads")
+        val versePos = stringPreferencesKey("verse_pos")
         val updateCheck = booleanPreferencesKey("update_check")
         val updateHiddenUntil = stringPreferencesKey("update_hidden_until")
         // internal state, not part of Settings
@@ -136,6 +146,7 @@ class SettingsRepository(private val context: Context) {
             energyDate = p[K.energyDate] ?: d.energyDate,
             energy = p[K.energy] ?: d.energy,
             rereads = p[K.rereads]?.let(::decodeRereads) ?: d.rereads,
+            versePos = p[K.versePos]?.let(::decodeVersePos) ?: d.versePos,
             updateCheck = p[K.updateCheck] ?: d.updateCheck,
             updateHiddenUntil = p[K.updateHiddenUntil] ?: d.updateHiddenUntil,
         )
@@ -164,6 +175,7 @@ class SettingsRepository(private val context: Context) {
         p[K.energyDate] = n.energyDate
         p[K.energy] = n.energy
         p[K.rereads] = n.rereads.entries.joinToString(";") { "${it.key}=${it.value}" }
+        p[K.versePos] = n.versePos.entries.joinToString(";") { "${it.key}=${it.value.section}/${it.value.pos}" }
         p[K.updateCheck] = n.updateCheck
         p[K.updateHiddenUntil] = n.updateHiddenUntil
     }
@@ -172,6 +184,13 @@ class SettingsRepository(private val context: Context) {
     private fun decodeRereads(s: String): Map<String, Int> = s.split(';').mapNotNull { e ->
         val (id, pos) = e.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
         pos.toIntOrNull()?.let { id to it }
+    }.toMap()
+
+    /** "markus=anfang/3;habakuk=klage/0" → map; broken entries are skipped. */
+    private fun decodeVersePos(s: String): Map<String, VersePos> = s.split(';').mapNotNull { e ->
+        val (id, rest) = e.split('=', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
+        val slash = rest.lastIndexOf('/').takeIf { it > 0 } ?: return@mapNotNull null
+        rest.substring(slash + 1).toIntOrNull()?.let { id to VersePos(rest.substring(0, slash), it) }
     }.toMap()
 
     // ── internal state ──

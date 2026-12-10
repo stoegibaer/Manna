@@ -4,7 +4,9 @@ import android.app.Application
 import dev.tobi.manna.data.backup.Backup
 import dev.tobi.manna.data.bible.AssetTextProvider
 import dev.tobi.manna.data.bible.TextProvider
+import dev.tobi.manna.data.plan.Plan
 import dev.tobi.manna.data.plan.PlanRepository
+import dev.tobi.manna.data.plan.Section
 import dev.tobi.manna.data.progress.MannaDb
 import dev.tobi.manna.data.progress.ProgressRepository
 import dev.tobi.manna.data.settings.SettingsRepository
@@ -30,6 +32,24 @@ class AppContainer(private val app: Application) {
     /** Call whenever something was read or reminder settings changed. */
     fun rescheduleReminders() {
         scope.launch { Reminders.reschedule(app, this@AppContainer) }
+    }
+
+    /**
+     * Everything that happens when a section is finished – in a reading session or verse by verse:
+     * counts for the garden, advances a re-read run, resets the „Nur 1 Vers“ cursor, unlocks the cards.
+     * @return ids of newly unlocked cards.
+     */
+    suspend fun completeSection(plan: Plan, section: Section): List<String> {
+        progress.completeSection(plan.id, section.id)
+        settings.update { st ->
+            val rereads = if (plan.id !in st.rereads) st.rereads else {
+                val nextPos = plan.sections.indexOf(section) + 1
+                if (nextPos < plan.sections.size) st.rereads + (plan.id to nextPos) else st.rereads - plan.id
+            }
+            st.copy(rereads = rereads, versePos = st.versePos - plan.id)
+        }
+        logReading(verses = 0, sections = 1)
+        return progress.unlockCards(plan.id, section.cards)
     }
 
     suspend fun logReading(verses: Int, sections: Int) {

@@ -85,6 +85,9 @@ data class ReEntry(val daysAway: Int, val lastTitle: String, val lastSummary: St
 data class HomeState(
     val loading: Boolean = true,
     val planTitle: String = "",
+    /** „Nur 1 Vers“: verses of the next section already read one by one, and its verse count. */
+    val versesRead: Int = 0,
+    val verseCount: Int = 0,
     val nextTitle: String? = null,
     val nextRef: String = "",
     val teaser: String? = null,
@@ -139,6 +142,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             HomeState(
                 loading = false,
                 planTitle = plan.title,
+                versesRead = next?.let { s.versesRead(planId, it.id) } ?: 0,
+                verseCount = next?.refs?.sumOf { it.to - it.from + 1 } ?: 0,
                 nextTitle = next?.title,
                 nextRef = next?.let { refLabel(it.refs) { n -> books[n]?.name ?: "" } }.orEmpty(),
                 // the curiosity question of the previous section leads into the next one
@@ -302,6 +307,12 @@ fun HomeScreen(
                                     }
                                     Text(s.nextTitle!!, style = MaterialTheme.typography.titleLarge)
                                     Text(s.nextRef, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (s.versesRead > 0) {
+                                        Text(
+                                            "Vers für Vers: ${s.versesRead} von ${s.verseCount.coerceAtLeast(s.versesRead + 1)} gelesen",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                     Spacer(Modifier.height(4.dp))
                                     val mainLabel = if (s.doneInPlan == 0) "Los geht’s" else "Weiterlesen"
                                     Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(60.dp)) {

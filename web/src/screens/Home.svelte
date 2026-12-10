@@ -8,7 +8,7 @@
   import { ORDER, LIFE, choicePending, offers, progress } from '../lib/data/garden.ts'
   import { nextIndex, refLabel, resolvePlan, type Plan } from '../lib/data/plan.ts'
   import { store } from '../lib/data/store.svelte.ts'
-  import { animations } from '../lib/data/types.ts'
+  import { animations, versesRead } from '../lib/data/types.ts'
   import { addDays, daysBetween, isoDate, mondayOf, parseIso, weekdayIndex } from '../lib/util/date.ts'
   import { router } from '../lib/router.svelte.ts'
   import { install } from '../lib/ui/install.svelte.ts'
@@ -36,6 +36,9 @@
   const nextRef = $derived(next ? refLabel(next.refs, (n) => names.get(n) ?? '') : '')
   // the curiosity question of the previous section leads into the next one
   const teaser = $derived(plan && idx > 0 ? plan.sections[idx - 1].teaser : null)
+  // „Nur 1 Vers“: verses of the next section already read one by one
+  const versesDone = $derived(plan && next ? versesRead(settings, plan.id, next.id) : 0)
+  const verseCount = $derived(next ? next.refs.reduce((n, r) => n + r.to - r.from + 1, 0) : 0)
   const doneInPlan = $derived(rereadPos ?? doneIds.size)
   const total = $derived(store.totalSections)
   const planted = $derived(store.planted)
@@ -137,6 +140,7 @@
           {#if teaser}<p class="t-bl serif italic muted">{teaser}</p>{/if}
           <p class="t-tl">{next.title}</p>
           <p class="t-bm muted">{nextRef}</p>
+          {#if versesDone > 0}<p class="t-bs primary">Vers für Vers: {versesDone} von {Math.max(verseCount, versesDone + 1)} gelesen</p>{/if}
           <button class="btn tall" style="margin-top:4px" onclick={() => router.go('session')}>{doneInPlan === 0 ? 'Los geht’s' : 'Weiterlesen'}</button>
           <div class="row" style="justify-content:space-between">
             <button class="btn text" onclick={() => router.go('verse')}>Nur 1 Vers</button>
